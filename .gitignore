@@ -1,0 +1,35 @@
+# Maven / Java
+target/
+*.class
+*.jar
+*.war
+*.ear
+*.log
+hs_err_pid*
+replay_pid*
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Node / Frontend (if built locally)
+node_modules/
+dist/
+
+# Docker local data
+docker-data/
+
+# Env / Local secrets
+.env
+.env.local
+application-local.yml
