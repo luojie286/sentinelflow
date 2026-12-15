@@ -1,0 +1,10 @@
+server:
+  port: 18081
+
+spring:
+  application:
+    name: sentinelflow-mock-llm
+
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"

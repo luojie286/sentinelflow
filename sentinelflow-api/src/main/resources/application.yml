@@ -1,0 +1,107 @@
+server:
+  port: 8080
+  tomcat:
+    threads:
+      min-spare: 16
+      max: 200
+
+spring:
+  application:
+    name: sentinelflow-api
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${SENTINELFLOW_DB_URL:jdbc:mysql://localhost:3306/sentinelflow?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
+    username: ${SENTINELFLOW_DB_USER:root}
+    password: ${SENTINELFLOW_DB_PASSWORD:sentinelflow}
+    hikari:
+      pool-name: sentinelflow-hikari
+      minimum-idle: 5
+      maximum-pool-size: 20
+      connection-timeout: 5000
+  data:
+    redis:
+      host: ${SENTINELFLOW_REDIS_HOST:localhost}
+      port: ${SENTINELFLOW_REDIS_PORT:6379}
+      timeout: 3000ms
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+
+liteflow:
+  rule-source: config/flow.el.xml
+  enable: true
+  print-execution-log: true
+  thread-executor-class: com.sentinelflow.engine.config.TtlFeatureExecutorBuilder
+
+sentinelflow:
+  redis:
+    redisson-enabled: true
+  task:
+    lease-seconds: 60
+    max-retries: 3
+  jobs:
+    outbox-relay:
+      enabled: true
+      delay-ms: 3000
+    lease-recovery:
+      enabled: true
+      delay-ms: 10000
+  mq:
+    mode: ${SENTINELFLOW_MQ_MODE:rocketmq}
+    namesrv-addr: ${SENTINELFLOW_ROCKETMQ_NAMESRV:127.0.0.1:9876}
+    producer-group: sentinelflow-producer-group
+    fast-topic: REVIEW_FAST
+    slow-retry-topic: REVIEW_SLOW_RETRY
+    dlq-topic: REVIEW_DLQ
+    fast-consumer-group: sentinelflow-fast-consumer
+    slow-consumer-group: sentinelflow-slow-consumer
+    dlq-consumer-group: sentinelflow-dlq-consumer
+    max-retries: 3
+    delay-levels: [3, 4, 6]
+  llm:
+    prompt-version: ${SENTINELFLOW_PROMPT_VERSION:v1.2}
+    max-self-heal-retries: 2
+    primary:
+      name: ${SENTINELFLOW_LLM_PRIMARY_NAME:primary-mock}
+      base-url: ${SENTINELFLOW_LLM_PRIMARY_URL:http://localhost:18081/v1/chat/completions}
+      api-key: ${SENTINELFLOW_LLM_PRIMARY_API_KEY:mock-primary-key}
+      model: ${SENTINELFLOW_LLM_PRIMARY_MODEL:sentinel-primary-v1}
+      timeout-ms: 8000
+    backup:
+      name: ${SENTINELFLOW_LLM_BACKUP_NAME:backup-mock}
+      base-url: ${SENTINELFLOW_LLM_BACKUP_URL:http://localhost:18081/backup/v1/chat/completions}
+      api-key: ${SENTINELFLOW_LLM_BACKUP_API_KEY:mock-backup-key}
+      model: ${SENTINELFLOW_LLM_BACKUP_MODEL:sentinel-backup-v1}
+      timeout-ms: 8000
+    rate-limit:
+      enabled: true
+      rpm-limit: 120
+      tpm-limit: 120000
+      window-seconds: 60
+    cache:
+      enabled: true
+      ttl-seconds: 3600
+      jitter-seconds: 300
+    sentinel:
+      slow-ratio-threshold: 0.5
+      slow-rt-ms: 3000
+      exception-ratio-threshold: 0.5
+      min-request-amount: 3
+      stat-interval-ms: 15000
+      time-window-sec: 15
+    slow-pool:
+      core-pool-size: 8
+      max-pool-size: 16
+      queue-capacity: 32
+      keep-alive-seconds: 60
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+
+logging:
+  pattern:
+    console: "%d{HH:mm:ss.SSS} [%thread] %-5level [%X{traceId:-no-trace}] %logger{36} - %msg%n"

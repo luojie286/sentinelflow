@@ -1,0 +1,76 @@
+# SentinelFlow — AI Multi-Stage Compliance Review Orchestration System (MVP)
+
+> 把慢、贵、不稳定的外部大模型（LLM）明确视为「高延迟、低可用、输出不可预测的外部垃圾 RPC」，通过 **本地消息表 + 乐观锁 FSM + RocketMQ 快慢/延迟/DLQ 队列 + LiteFlow 断点续跑 DAG + Redis Lua 集群限流 + Sentinel 熔断降级 + JSON Schema 有界自愈重试 + 确定性后置仲裁 + 人工兜底**，将其安全、可控、低成本地嵌入高并发主业务链路。
+
+## 1. 模块架构
+
+```text
+sentinelflow/
+├── docker-compose.yml           # MySQL 8.0 + Redis 7 + RocketMQ 5.3.4 (NameSrv + Broker)
+├── docker/mysql/init/01_schema.sql  # 4 张核心表：review_task / node_execution_log / outbox_event / llm_audit_log
+├── docs/DESIGN.md               # 系统架构与边界设计文档
+├── sentinelflow-domain/         # FSM 有限状态机(乐观锁 CAS)、本地消息表 Outbox + RelayJob、僵尸租约巡检、TTL TraceContext
+├── sentinelflow-llm-gateway/    # 责任链网关(PII脱敏 -> 指纹缓存 -> Redis+Lua RPM/TPM限流 -> 主备路由+Sentinel熔断+慢线程池隔离 -> JSON Schema校验&自愈重试 -> 审计落盘)
+├── sentinelflow-engine/         # LiteFlow EL 编排(contentReviewChain)、AbstractCheckpointedNode 断点续跑、DFA 规则初筛、并行特征聚合、确定性仲裁
+├── sentinelflow-mq/             # RocketMQ 生产/消费(REVIEW_FAST / REVIEW_SLOW_RETRY 延迟退避 / REVIEW_DLQ 死信兜底) + Webhook 幂等回调
+├── sentinelflow-api/            # Spring Boot 3.3 入口、3 个核心 REST 接口 + SSE 实时轨迹 + 单页可观测与人工兜底工作台
+└── sentinelflow-mock-llm/       # 可控故障注入 Mock LLM Server(主备模型/超时/429/503/残缺JSON) + Webhook Sink + 200 样本离线回放评测
+```
+
+## 2. 核心接口契约（仅 3 个核心接口）
+
+| 接口 | 方法与路径 | 说明 |
+| :--- | :--- | :--- |
+| **1. 提交审核任务** | `POST /api/v1/reviews` | `(bizType, bizId)` 唯一键幂等；本地事务写 `review_task` + `outbox_event`，零 AI 阻塞，<20ms 返回 `taskId` |
+| **2. 查询轨迹与 SSE** | `GET /api/v1/reviews/{taskId}`<br>`GET /api/v1/reviews/{taskId}/events` | 返回任务状态、决策来源、各 LiteFlow 节点执行快照及 LLM 审计账本；SSE 实时推送执行轨迹 |
+| **3. 人工复核兜底** | `POST /api/v1/reviews/{taskId}/manual-decision` | 人工对 `MANUAL_REVIEW` 任务裁决（带 `version` 乐观锁防并发乱序），推进终态并写回调 Outbox |
+
+*(注：额外提供 `GET /api/v1/reviews?status=MANUAL_REVIEW` 仅供单页工作台读取待人工复核队列。)*
+
+## 3. 快速启动（本地全栈实跑）
+
+### Step 1：启动基础设施（MySQL 8.0 + Redis 7 + RocketMQ 5.3.4）
+```bash
+docker compose up -d
+```
+
+### Step 2：编译打包
+```bash
+mvn clean package -DskipTests
+```
+
+### Step 3：启动可控故障注入 Mock LLM Server（端口 18081）
+```bash
+java -jar sentinelflow-mock-llm/target/sentinelflow-mock-llm-1.0.0-SNAPSHOT.jar
+```
+*(若要对接真实 DeepSeek / Qwen / OpenAI，仅需通过环境变量覆盖 `SENTINELFLOW_LLM_PRIMARY_URL`、`SENTINELFLOW_LLM_PRIMARY_API_KEY`、`SENTINELFLOW_LLM_PRIMARY_MODEL`。)*
+
+### Step 4：启动 SentinelFlow 主服务（端口 8080）
+```bash
+java -jar sentinelflow-api/target/sentinelflow-api-1.0.0-SNAPSHOT.jar
+```
+
+### Step 5：打开单页可观测 & 人工兜底工作台
+浏览器访问：`http://localhost:8080/`
+
+## 4. 关键故障演练与离线回放评测
+
+1. **运行自动化单测 & 集成测试**：
+   ```bash
+   mvn test
+   ```
+2. **故障注入测试（Mock LLM 动态配置）**：
+   ```bash
+   # 模拟主备大模型 80% 503 雪崩，触发 Sentinel 熔断与降级兜底
+   curl -X POST http://localhost:18081/mock/chaos -H "Content-Type: application/json" \
+     -d '{"serverError5xxRate":0.8,"backupHealthy":false}'
+
+   # 恢复正常
+   curl -X POST http://localhost:18081/mock/chaos -H "Content-Type: application/json" -d '{"reset":true}'
+   ```
+3. **200 样本离线回放评测**：
+   ```bash
+   java -cp sentinelflow-mock-llm/target/sentinelflow-mock-llm-1.0.0-SNAPSHOT.jar \
+     -Dloader.main=com.sentinelflow.mock.eval.OfflineReplayEvaluator \
+     org.springframework.boot.loader.launch.PropertiesLauncher http://localhost:8080 200
+   ```

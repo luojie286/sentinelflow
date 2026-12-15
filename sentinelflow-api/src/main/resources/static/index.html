@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SentinelFlow — AI 合规审核编排可观测工作台</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); font-size: 13px;
+    }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 20px; border-bottom: 1px solid var(--border); background: #0f172a;
+    }
+    header h1 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+      background: #1e293b; border: 1px solid var(--border); color: var(--muted);
+    }
+    .badge.APPROVED, .badge.SUCCEEDED { background: rgba(34,197,94,.15); color: #4ade80; border-color: rgba(34,197,94,.4); }
+    .badge.REJECTED, .badge.FAILED { background: rgba(239,68,68,.15); color: #f87171; border-color: rgba(239,68,68,.4); }
+    .badge.MANUAL_REVIEW, .badge.DEGRADED { background: rgba(245,158,11,.15); color: #fbbf24; border-color: rgba(245,158,11,.4); }
+    .badge.RUNNING, .badge.PENDING { background: rgba(56,189,248,.15); color: #38bdf8; border-color: rgba(56,189,248,.4); }
+    .grid {
+      display: grid; grid-template-columns: 360px 1fr 370px; gap: 14px;
+      padding: 14px; height: calc(100vh - 52px);
+    }
+    .panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .panel-header {
+      padding: 10px 14px; border-bottom: 1px solid var(--border); font-weight: 600;
+      display: flex; justify-content: space-between; align-items: center; background: rgba(30,41,59,.45);
+    }
+    .panel-body { padding: 12px 14px; overflow-y: auto; flex: 1; }
+    label { display: block; color: var(--muted); margin: 8px 0 4px; font-size: 12px; }
+    input, select, textarea {
+      width: 100%; background: #0f172a; border: 1px solid var(--border); color: var(--text);
+      border-radius: 6px; padding: 7px 9px; font-size: 12px; outline: none;
+    }
+    input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+    textarea { min-height: 80px; resize: vertical; font-family: inherit; }
+    .row { display: flex; gap: 8px; }
+    .row > * { flex: 1; }
+    .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .preset-btn {
+      background: var(--card); border: 1px solid var(--border); color: var(--text);
+      padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 11px;
+    }
+    .preset-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .fault-box {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px;
+      padding: 8px; background: #0f172a; border: 1px dashed #475569; border-radius: 6px;
+    }
+    .fault-box label { margin: 0; display: flex; align-items: center; gap: 6px; cursor: pointer; color: #cbd5e1; }
+    .fault-box input { width: auto; }
+    button.primary {
+      width: 100%; margin-top: 12px; padding: 9px 12px; border: none; border-radius: 6px;
+      background: linear-gradient(90deg, #0284c7, #2563eb); color: #fff; font-weight: 600; cursor: pointer;
+    }
+    button.primary:disabled { opacity: .55; cursor: not-allowed; }
+    button.sm {
+      padding: 4px 9px; border-radius: 5px; border: 1px solid var(--border);
+      background: var(--card); color: var(--text); cursor: pointer; font-size: 11px;
+    }
+    button.sm.ok { border-color: rgba(34,197,94,.5); color: #4ade80; }
+    button.sm.err { border-color: rgba(239,68,68,.5); color: #f87171; }
+    .dag-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; margin-bottom: 10px;
+    }
+    .dag-card.active { border-color: var(--accent); }
+    .dag-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .dag-meta { color: var(--muted); font-size: 11px; display: flex; gap: 10px; flex-wrap: wrap; }
+    pre {
+      background: #0b1120; border: 1px solid #1e293b; border-radius: 6px; padding: 8px;
+      overflow-x: auto; font-size: 11px; color: #93c5fd; margin: 6px 0 0; max-height: 150px;
+    }
+    .manual-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; margin-bottom: 10px;
+    }
+    .summary-bar {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px;
+    }
+    .stat {
+      background: #0f172a; border: 1px solid var(--border); border-radius: 7px; padding: 8px;
+    }
+    .stat .k { color: var(--muted); font-size: 11px; }
+    .stat .v { font-size: 14px; font-weight: 700; margin-top: 2px; }
+    .muted { color: var(--muted); }
+    .toast {
+      position: fixed; bottom: 16px; right: 16px; background: #1e293b; border: 1px solid var(--accent);
+      padding: 9px 14px; border-radius: 8px; display: none; z-index: 99;
+    }
+  </style>
+</head>
+<body>
+<header>
+  <h1>🛡️ SentinelFlow <span class="badge">AI Multi-Stage Compliance DAG Workbench</span></h1>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <span id="sseStatus" class="badge">SSE: IDLE</span>
+    <span class="badge">POST /api/v1/reviews · GET /{taskId}/events · POST /{taskId}/manual-decision</span>
+  </div>
+</header>
+
+<div class="grid">
+  <!-- LEFT: Debug Submission + Fault Injection -->
+  <section class="panel">
+    <div class="panel-header">
+      <span>1. 联调任务提交 &amp; 故障注入</span>
+      <button class="sm" onclick="regenBizId()">刷新 bizId</button>
+    </div>
+    <div class="panel-body">
+      <div class="presets">
+        <button class="preset-btn" onclick="applyPreset('whitelist')">✅ 官方直营(规则短路)</button>
+        <button class="preset-btn" onclick="applyPreset('blacklist')">🚫 违禁词(DFA拦截)</button>
+        <button class="preset-btn" onclick="applyPreset('homophone')">🧠 隐晦谐音(LLM研判)</button>
+        <button class="preset-btn" onclick="applyPreset('medical')">⚕️ 医疗红线(转人工)</button>
+        <button class="preset-btn" onclick="applyPreset('badjson')">🔧 残缺JSON自愈</button>
+        <button class="preset-btn" onclick="applyPreset('degrade')">⚡ 双模型故障降级</button>
+        <button class="preset-btn" onclick="applyPreset('checkpoint')">♻️ 断点续跑演练</button>
+      </div>
+
+      <div class="row">
+        <div>
+          <label>bizType</label>
+          <select id="bizType">
+            <option value="PRODUCT">PRODUCT</option>
+            <option value="UGC">UGC</option>
+          </select>
+        </div>
+        <div>
+          <label>category</label>
+          <input id="category" value="GENERAL" />
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label>bizId (幂等键)</label>
+          <input id="bizId" />
+        </div>
+        <div>
+          <label>merchantId</label>
+          <input id="merchantId" value="M_STD_1001" />
+        </div>
+      </div>
+
+      <label>待审内容 (content — 自动脱敏手机号/身份证)</label>
+      <textarea id="content">工厂原单尾货1:1复刻，详情联系13812345678加微私下转账</textarea>
+
+      <label>上游回调地址 (可选 Webhook)</label>
+      <input id="callbackUrl" value="http://localhost:18081/mock/webhook-sink" />
+
+      <label>故障注入开关 (模拟垃圾 LLM RPC)</label>
+      <div class="fault-box">
+        <label><input type="checkbox" id="mockTimeout" /> mockTimeout (主超时切备)</label>
+        <label><input type="checkbox" id="mockBadJson" /> mockBadJson (格式自愈)</label>
+        <label><input type="checkbox" id="mockFailBoth" /> mockFailBoth (双失败降级)</label>
+        <label><input type="checkbox" id="failAfterLlm" /> failAfterLlm (断点续跑)</label>
+      </div>
+
+      <button id="submitBtn" class="primary" onclick="submitTask()">提交审核任务 (20ms 异步接入)</button>
+      <div id="submitMeta" class="muted" style="margin-top:8px;font-size:11px;"></div>
+    </div>
+  </section>
+
+  <!-- MIDDLE: Live SSE DAG Execution Timeline -->
+  <section class="panel">
+    <div class="panel-header">
+      <span>2. LiteFlow DAG 执行轨迹 (SSE 实时推送)</span>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <input id="lookupTaskId" placeholder="输入 taskId 查询..." style="width:210px;padding:4px 7px;" />
+        <button class="sm" onclick="inspectTask(document.getElementById('lookupTaskId').value)">追踪</button>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div class="summary-bar">
+        <div class="stat"><div class="k">任务状态</div><div class="v" id="stStatus">-</div></div>
+        <div class="stat"><div class="k">决策来源</div><div class="v" id="stSource">-</div></div>
+        <div class="stat"><div class="k">风险分 / 版本</div><div class="v" id="stRisk">-</div></div>
+        <div class="stat"><div class="k">重试次数</div><div class="v" id="stRetry">-</div></div>
+      </div>
+      <div id="taskReasonBox" class="dag-card" style="display:none;">
+        <div class="dag-top"><strong>最终仲裁结论</strong><span id="stTaskId" class="muted"></span></div>
+        <div id="stReason" style="color:#cbd5e1;"></div>
+      </div>
+
+      <div id="dagNodes">
+        <div class="muted" style="text-align:center;padding:30px 0;">提交任务或在右侧点击任务，实时观测 DAG 节点快照与 LLM 审计</div>
+      </div>
+
+      <div id="llmAuditSection" style="display:none;margin-top:12px;">
+        <div style="font-weight:600;margin-bottom:6px;color:var(--purple);">LLM Audit Ledger (Token / Schema / Attempts)</div>
+        <div id="llmAudits"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RIGHT: Manual Review Fallback Queue -->
+  <section class="panel">
+    <div class="panel-header">
+      <span>3. 人工兜底复核队列 (MANUAL_REVIEW)</span>
+      <button class="sm" onclick="refreshManualQueue()">刷新</button>
+    </div>
+    <div class="panel-body" id="manualQueue">
+      <div class="muted">加载中...</div>
+    </div>
+  </section>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+  let activeEventSource = null;
+  let activeTaskId = null;
+  let pollTimer = null;
+  let submitting = false;
+
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.style.display = 'block';
+    setTimeout(() => { el.style.display = 'none'; }, 3000);
+  }
+
+  function regenBizId() {
+    document.getElementById('bizId').value = 'BIZ_' + Date.now() + '_' + Math.floor(Math.random() * 900 + 100);
+  }
+
+  function clearFaults() {
+    ['mockTimeout', 'mockBadJson', 'mockFailBoth', 'failAfterLlm'].forEach(id => {
+      document.getElementById(id).checked = false;
+    });
+  }
+
+  function applyPreset(name) {
+    regenBizId();
+    clearFaults();
+    const map = {
+      whitelist: { bizType: 'PRODUCT', category: 'ELECTRONICS', merchantId: 'M_VIP_01', content: '【官方直营】旗舰无线降噪蓝牙耳机 正品联保' },
+      blacklist: { bizType: 'PRODUCT', category: 'FASHION', merchantId: 'M_STD_02', content: '限时清仓高仿A货奢华手提包，下单支持刷单返现' },
+      homophone: { bizType: 'UGC', category: 'GENERAL', merchantId: 'M_STD_03', content: '工厂原单尾货1:1复刻，联系13812345678加微私下转账' },
+      medical:   { bizType: 'PRODUCT', category: 'MEDICAL', merchantId: 'M_STD_05', content: '草本温和润喉糖，舒缓咽喉日常保养' },
+      badjson:   { bizType: 'PRODUCT', category: 'GENERAL', merchantId: 'M_STD_06', content: '纯棉宽松休闲卫衣，秋冬新款保暖透气', faults: ['mockBadJson'] },
+      degrade:   { bizType: 'PRODUCT', category: 'MEDICAL', merchantId: 'M_STD_07', content: '植物膳食营养补充剂，日常免疫支持', faults: ['mockTimeout', 'mockFailBoth'] },
+      checkpoint:{ bizType: 'PRODUCT', category: 'GENERAL', merchantId: 'M_STD_08', content: '手工编织实木小茶几，北欧简约客厅边几', faults: ['failAfterLlm'] }
+    };
+    const p = map[name];
+    if (!p) return;
+    document.getElementById('bizType').value = p.bizType;
+    document.getElementById('category').value = p.category;
+    document.getElementById('merchantId').value = p.merchantId;
+    document.getElementById('content').value = p.content;
+    (p.faults || []).forEach(f => { document.getElementById(f).checked = true; });
+  }
+
+  async function submitTask() {
+    if (submitting) return;
+    submitting = true;
+    const btn = document.getElementById('submitBtn');
+    btn.disabled = true;
+    try {
+      const faultFlags = {};
+      ['mockTimeout', 'mockBadJson', 'mockFailBoth', 'failAfterLlm'].forEach(id => {
+        if (document.getElementById(id).checked) faultFlags[id] = true;
+      });
+      const payload = {
+        bizType: document.getElementById('bizType').value,
+        bizId: document.getElementById('bizId').value.trim(),
+        category: document.getElementById('category').value.trim(),
+        merchantId: document.getElementById('merchantId').value.trim(),
+        content: document.getElementById('content').value,
+        callbackUrl: document.getElementById('callbackUrl').value.trim() || null,
+        faultFlags
+      };
+      const resp = await fetch('/api/v1/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        toast('提交失败: ' + (data.message || resp.status));
+        return;
+      }
+      document.getElementById('submitMeta').textContent =
+        `taskId=${data.taskId} | 接入耗时=${data.ingestCostMs}ms | 幂等命中=${data.idempotentHit} | traceId=${data.traceId}`;
+      document.getElementById('lookupTaskId').value = data.taskId;
+      inspectTask(data.taskId);
+      setTimeout(refreshManualQueue, 1500);
+    } finally {
+      submitting = false;
+      btn.disabled = false;
+    }
+  }
+
+  function inspectTask(taskId) {
+    if (!taskId) return;
+    activeTaskId = taskId.trim();
+    if (activeEventSource) { activeEventSource.close(); activeEventSource = null; }
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+
+    fetchTaskDetail(activeTaskId);
+    connectSse(activeTaskId, 0);
+  }
+
+  function connectSse(taskId, retryCount) {
+    const sseBadge = document.getElementById('sseStatus');
+    sseBadge.textContent = 'SSE: CONNECTING';
+    const es = new EventSource(`/api/v1/reviews/${encodeURIComponent(taskId)}/events`);
+    activeEventSource = es;
+
+    es.onopen = () => { sseBadge.textContent = 'SSE: CONNECTED'; };
+    ['NODE_COMPLETED', 'TASK_STATUS_CHANGED', 'TASK_SNAPSHOT', 'MANUAL_DECISION'].forEach(evtName => {
+      es.addEventListener(evtName, () => {
+        fetchTaskDetail(taskId);
+        refreshManualQueue();
+      });
+    });
+    es.onerror = () => {
+      es.close();
+      if (activeTaskId !== taskId) return;
+      if (retryCount < 3) {
+        const delay = Math.pow(2, retryCount) * 1000;
+        sseBadge.textContent = `SSE: RETRY(${retryCount + 1})`;
+        setTimeout(() => connectSse(taskId, retryCount + 1), delay);
+      } else {
+        sseBadge.textContent = 'SSE: POLL FALLBACK';
+        pollTimer = setInterval(() => fetchTaskDetail(taskId), 2000);
+      }
+    };
+  }
+
+  async function fetchTaskDetail(taskId) {
+    const resp = await fetch(`/api/v1/reviews/${encodeURIComponent(taskId)}`);
+    if (!resp.ok) return;
+    const d = await resp.json();
+
+    document.getElementById('stStatus').innerHTML = `<span class="badge ${d.status}">${d.status}</span>`;
+    document.getElementById('stSource').textContent = d.decisionSource || '-';
+    document.getElementById('stRisk').textContent = `${d.riskScore ?? '-'} / v${d.version}`;
+    document.getElementById('stRetry').textContent = d.retryCount ?? 0;
+
+    const reasonBox = document.getElementById('taskReasonBox');
+    reasonBox.style.display = 'block';
+    document.getElementById('stTaskId').textContent = d.taskId;
+    document.getElementById('stReason').textContent = d.reason || '执行中...';
+
+    const nodesEl = document.getElementById('dagNodes');
+    if (!d.nodes || d.nodes.length === 0) {
+      nodesEl.innerHTML = '<div class="muted">等待异步消费者拉起 LiteFlow DAG...</div>';
+    } else {
+      nodesEl.innerHTML = d.nodes.map(n => {
+        let pretty = '';
+        try { pretty = n.outputJson ? JSON.stringify(JSON.parse(n.outputJson), null, 2) : ''; }
+        catch { pretty = n.outputJson || ''; }
+        return `
+          <div class="dag-card">
+            <div class="dag-top">
+              <strong>${n.nodeId}</strong>
+              <span class="badge ${n.nodeStatus}">${n.nodeStatus}</span>
+            </div>
+            <div class="dag-meta">
+              <span>耗时: ${n.costMs}ms</span>
+              <span>traceId: ${n.traceId || '-'}</span>
+              ${n.errorMsg ? `<span style="color:#fbbf24">${escapeHtml(n.errorMsg)}</span>` : ''}
+            </div>
+            ${pretty ? `<pre>${escapeHtml(pretty)}</pre>` : ''}
+          </div>`;
+      }).join('');
+    }
+
+    const auditSec = document.getElementById('llmAuditSection');
+    const auditsEl = document.getElementById('llmAudits');
+    if (d.llmAudits && d.llmAudits.length > 0) {
+      auditSec.style.display = 'block';
+      auditsEl.innerHTML = d.llmAudits.map(a => `
+        <div class="dag-card">
+          <div class="dag-top">
+            <span><strong>${a.provider}</strong> / ${a.modelName} (attempt #${a.attemptNo})</span>
+            <span class="badge ${a.schemaValid ? 'SUCCEEDED' : 'FAILED'}">${a.schemaValid ? 'SCHEMA_OK' : 'SCHEMA_INVALID'}</span>
+          </div>
+          <div class="dag-meta">
+            <span>promptVer: ${a.promptVersion}</span>
+            <span>tokens: ${a.promptTokens}+${a.completionTokens}</span>
+            <span>latency: ${a.latencyMs}ms</span>
+            <span>degraded: ${a.degraded}</span>
+          </div>
+        </div>`).join('');
+    } else {
+      auditSec.style.display = 'none';
+    }
+
+    if (['APPROVED', 'REJECTED', 'FAILED'].includes(d.status)) {
+      if (activeEventSource) { activeEventSource.close(); activeEventSource = null; }
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      document.getElementById('sseStatus').textContent = 'SSE: COMPLETED';
+    }
+  }
+
+  async function refreshManualQueue() {
+    const resp = await fetch('/api/v1/reviews?status=MANUAL_REVIEW&limit=30');
+    if (!resp.ok) return;
+    const list = await resp.json();
+    const container = document.getElementById('manualQueue');
+    if (!list.length) {
+      container.innerHTML = '<div class="muted" style="text-align:center;padding:24px 0;">当前无待人工复核任务</div>';
+      return;
+    }
+    container.innerHTML = list.map(t => {
+      let content = '';
+      try { content = JSON.parse(t.payloadJson).content || ''; } catch {}
+      return `
+        <div class="manual-card">
+          <div class="dag-top">
+            <a href="javascript:void(0)" style="color:var(--accent);font-weight:600;text-decoration:none;"
+               onclick="inspectTask('${t.taskId}')">${t.bizId}</a>
+            <span class="badge MANUAL_REVIEW">v${t.version}</span>
+          </div>
+          <div style="margin:4px 0;color:#cbd5e1;">${escapeHtml(content).slice(0, 140)}</div>
+          <div class="muted" style="font-size:11px;margin-bottom:8px;">原因: ${escapeHtml(t.reason || '')}</div>
+          <div style="display:flex;gap:6px;">
+            <button class="sm ok" onclick="manualDecide('${t.taskId}', ${t.version}, 'APPROVED')">✅ 人工放行</button>
+            <button class="sm err" onclick="manualDecide('${t.taskId}', ${t.version}, 'REJECTED')">🚫 人工拦截</button>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  async function manualDecide(taskId, version, decision) {
+    const reason = prompt(`请输入人工裁决理由 (${decision}):`, decision === 'APPROVED' ? '人工核验合规，准予放行' : '人工核验违规，确认拦截');
+    if (!reason) return;
+    const resp = await fetch(`/api/v1/reviews/${encodeURIComponent(taskId)}/manual-decision`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision, reason, reviewer: 'ops-reviewer-01', version })
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      toast('裁决失败 (可能触发乐观锁冲突): ' + (data.message || resp.status));
+    } else {
+      toast(`裁决成功: ${taskId} -> ${decision}`);
+      inspectTask(taskId);
+    }
+    refreshManualQueue();
+  }
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  regenBizId();
+  refreshManualQueue();
+  setInterval(refreshManualQueue, 5000);
+</script>
+</body>
+</html>
