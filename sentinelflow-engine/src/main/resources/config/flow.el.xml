@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<flow>
+    <chain name="contentReviewChain">
+        THEN(
+            rulePreFilterNode,
+            IF(needDeepReviewNode,
+                THEN(
+                    WHEN(merchantCreditNode, categoryRuleNode, cacheCheckNode).ignoreError(true),
+                    IF(cacheMissNode, llmGatewayNode),
+                    arbitrateNode
+                ),
+                fastDecisionNode
+            )
+        );
+    </chain>
+</flow>
