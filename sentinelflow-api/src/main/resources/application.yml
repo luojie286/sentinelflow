@@ -1,5 +1,5 @@
 server:
-  port: 8080
+  port: ${SENTINELFLOW_PORT:8080}
   tomcat:
     threads:
       min-spare: 16

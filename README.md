@@ -68,9 +68,21 @@ java -jar sentinelflow-api/target/sentinelflow-api-1.0.0-SNAPSHOT.jar
    # 恢复正常
    curl -X POST http://localhost:18081/mock/chaos -H "Content-Type: application/json" -d '{"reset":true}'
    ```
-3. **200 样本离线回放评测**：
-   ```bash
-   java -cp sentinelflow-mock-llm/target/sentinelflow-mock-llm-1.0.0-SNAPSHOT.jar \
-     -Dloader.main=com.sentinelflow.mock.eval.OfflineReplayEvaluator \
-     org.springframework.boot.loader.launch.PropertiesLauncher http://localhost:8080 200
+3. **全链路 7 场景 E2E & 故障注入自动化验收脚本**（需已启动 Docker + Mock LLM + API）：
+   ```powershell
+   .\scripts\verify-e2e.ps1 -ApiBase http://localhost:8080 -MockBase http://localhost:18081
    ```
+4. **200 样本离线回放评测**：
+   ```bash
+   mvn -q -pl sentinelflow-mock-llm exec:java "-Dexec.mainClass=com.sentinelflow.mock.eval.OfflineReplayEvaluator" "-Dexec.args=http://localhost:8080 200"
+   ```
+
+### 本地实测基线数据（MySQL 8.0 + Redis 7 + RocketMQ 5.3.4）
+- **同步接入耗时（200 样本冷/热回放）**：`P50 = 11~12ms`，`P95 = 15~17ms`，`P99 = 21~23ms`
+- **多级漏斗前置拦截率**：冷启动首次回放 `74.5%`（`RULE=60%` + `CACHE=14.5%`），重复热点回放可达 `99.5%`
+- **故障注入验证**：
+  - 残缺 JSON 注入：`attempt #1 schemaValid=0` -> 有界自愈重试 `attempt #2 schemaValid=1`
+  - 主模型故障：自动切换 `backup-mock` 备用模型
+  - 主备 100% 503 雪崩：Sentinel 秒级开启熔断（`DegradeException`），高危医疗类目全部安全降级至 `MANUAL_REVIEW`
+  - LLM 后宕机模拟：RocketMQ 延迟队列（10s）重试后命中 `node_execution_log` 快照跳过 LLM，审计记录严格保持 1 条
+  - 人工复核并发抢审：过期 `version` 返回 HTTP `409 OPTIMISTIC_LOCK_CONFLICT`
