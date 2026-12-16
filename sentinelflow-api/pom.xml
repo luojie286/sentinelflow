@@ -41,9 +41,17 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <!-- 测试用真实 MySQL 8.0 容器(Testcontainers)，不使用任何内存/兼容模式假数据库 -->
         <dependency>
-            <groupId>com.h2database</groupId>
-            <artifactId>h2</artifactId>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-mysql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 测试中启动真实的 Mock LLM 服务(项目自带、含真实规则评估逻辑)作为 LLM 外部依赖替身，
+             替代测试内手写假响应 -->
+        <dependency>
+            <groupId>com.sentinelflow</groupId>
+            <artifactId>sentinelflow-mock-llm</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -55,5 +63,15 @@
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
         </plugins>
+        <testResources>
+            <testResource>
+                <directory>src/test/resources</directory>
+            </testResource>
+            <!-- 生产 schema 加入 test classpath(唯一 DDL 来源，无副本)，
+                 供 Testcontainers withInitScript 在容器就绪后直接执行 -->
+            <testResource>
+                <directory>${project.basedir}/../docker/mysql/init</directory>
+            </testResource>
+        </testResources>
     </build>
 </project>

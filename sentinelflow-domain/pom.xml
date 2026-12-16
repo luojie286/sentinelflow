@@ -38,5 +38,24 @@
             <groupId>com.alibaba</groupId>
             <artifactId>transmittable-thread-local</artifactId>
         </dependency>
+        <!-- 测试用真实 MySQL 8.0 容器(Testcontainers)，不使用任何内存/兼容模式假数据库 -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-mysql</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
+
+    <build>
+        <testResources>
+            <testResource>
+                <directory>src/test/resources</directory>
+            </testResource>
+            <!-- 生产 schema 加入 test classpath(唯一 DDL 来源，无副本)，
+                 供 Testcontainers withInitScript 在容器就绪后直接执行 -->
+            <testResource>
+                <directory>${project.basedir}/../docker/mysql/init</directory>
+            </testResource>
+        </testResources>
+    </build>
 </project>
