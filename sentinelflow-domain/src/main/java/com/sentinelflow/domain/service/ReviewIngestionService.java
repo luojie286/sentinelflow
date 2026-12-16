@@ -14,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.LinkedHashMap;
@@ -34,8 +35,13 @@ public class ReviewIngestionService {
      * 1. Idempotent lookup by (biz_type, biz_id).
      * 2. Atomic local TX inserting review_task + outbox_event(TASK_DISPATCH).
      * 3. Zero external HTTP/LLM/MQ blocking inside the transaction.
+     * <p>
+     * READ_COMMITTED is required: the duplicate-key race recovery below must observe the
+     * winner's committed row. Under REPEATABLE READ the transaction snapshot is established
+     * at the first lookup (before the winner commits), so the post-collision lookup would
+     * miss the winner and wrongly leak DuplicateKeyException to concurrent submitters.
      */
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public SubmitReviewResult submitReview(ReviewPayload payload) {
         ReviewTask existing = reviewTaskMapper.findByBizKey(payload.getBizType(), payload.getBizId());
         if (existing != null) {

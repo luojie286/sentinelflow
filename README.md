@@ -65,13 +65,22 @@ java -jar sentinelflow-api/target/sentinelflow-api-1.0.0-SNAPSHOT.jar
    > - **RocketMQ 5.3.4**(真实 NameSrv + Broker)：仅 `RocketMqPipelineTest` 的快队列/延迟退避/DLQ 用例
    >   (broker 端口动态挑选空闲端口，与 docker-compose 里的 RocketMQ 可同时运行)；
    > - **LLM 边界**：项目自带 Mock LLM 真实服务(真实 HTTP + 真实规则评估 + X-Mock-* 故障注入契约)——外部真实大模型
-   >   (DeepSeek/Qwen)输出不确定、按量收费、会被限流，无法进入确定性自动化测试。
+   >   (DeepSeek/Qwen)输出不确定、按量收费、会被限流，无法进入确定性自动化测试。Mock 服务自身的规则评估、
+   >   故障注入、主备语义与混沌面板由 `MockLlmControllerContractTest` 独立钉住(替身失真会让上层用例失去意义)；
+   > - **并发竞争语义**：`ConcurrencyRaceTest` 以真实线程 + 真实 MySQL 验证 `(bizType,bizId)` 幂等摄入竞争
+   >   (唯一键收敛到单一任务)与人工复核并发抢审(乐观锁恰好一个赢家)；
+   > - **限流器语义**：`RedisLuaRateLimiterTest` 对真实 Redis 验证 RPM/TPM 精确边界、计数窗口 TTL 有界与
+   >   过期重置、Redis 不可用时 fail-open 降级契约；
    >
    > **仍在使用内存件的范围**：api 集成测试默认剖面(`application-test.yml`)以进程内内存 MQ(`mq.mode: in-memory`)
    > 驱动异步链路，并关闭 Redisson、限流与缓存开关——即 api 测试进程内的 MQ 收发与限流/缓存两条生产路径
    > 在 api 用例中未启用(前者由 `RocketMqPipelineTest` 以真实 RocketMQ 单独覆盖，后者由 llm-gateway 模块以真实 Redis 单独覆盖)。
-   > 尚未纳入自动化覆盖：`OfflineReplayEvaluator`(手工离线评测工具)与 Sentinel 熔断打开瞬间的 BlockException 分支
-   > (进程级全局时序状态；其降级后果已由 ArbitrateNode 降级矩阵用例覆盖)。
+   > in-memory MQ 的失败重试/延迟退避/DLQ 兜底契约由 `MqRetryDlqBoundaryTest` 独立覆盖。
+   > 尚未纳入自动化覆盖：`OfflineReplayEvaluator`(手工离线评测工具)、Sentinel 熔断打开瞬间的 BlockException 分支
+   > (进程级全局时序状态；其降级后果已由 ArbitrateNode 降级矩阵用例覆盖)、MQ 延迟档位映射的越界 clamp 微边界。
+   > 覆盖率度量：`mvn test` 后各模块 `target/site/jacoco/` 生成 JaCoCo 单模块报告，另有全仓聚合报告
+   > `sentinelflow-api/target/site/jacoco-aggregate/`(含 api E2E 对 domain/engine/mq 的跨模块覆盖，
+   > 仅度量，不设阈值门禁)。
 2. **故障注入测试（Mock LLM 动态配置）**：
    ```bash
    # 模拟主备大模型 80% 503 雪崩，触发 Sentinel 熔断与降级兜底

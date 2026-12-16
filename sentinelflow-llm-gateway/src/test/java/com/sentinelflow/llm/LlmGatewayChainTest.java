@@ -38,6 +38,10 @@ import static org.awaitility.Awaitility.await;
 @SpringBootTest(classes = LlmGatewayTestApplication.class, properties = {
         // 测试隔离：熔断规则最小请求数调高，避免 Sentinel 全局滑动窗口状态跨用例污染
         "sentinelflow.llm.sentinel.min-request-amount=1000",
+        // 窗口钉死为 5 分钟：RPM 计数器从首个请求起算 windowSeconds 后过期，
+        // 若用例执行跨越窗口翻转边界，计数会意外归零导致"第 3 次必拒"断言失败；
+        // 钉大窗口后用例内的几次快速调用绝不可能跨窗口(窗口语义本身由 RedisLuaRateLimiterTest 覆盖)
+        "sentinelflow.llm.rate-limit.window-seconds=300",
         // 舱壁拒绝路径可确定性触发：单线程 + 最小有界队列(ArrayBlockingQueue 容量必须 ≥ 1)
         "sentinelflow.llm.slow-pool.core-pool-size=1",
         "sentinelflow.llm.slow-pool.max-pool-size=1",

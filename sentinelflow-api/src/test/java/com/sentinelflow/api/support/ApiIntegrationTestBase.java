@@ -29,10 +29,16 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 /**
  * api 集成测试公共基类：真实 HTTP(内嵌 Tomcat) + 真实 MySQL 容器 + 真实 Mock LLM 服务。
  * 具体场景在子类中定义，共享同一份 Spring 上下文与真实基础设施栈。
+ * <p>
+ * <b>用例隔离约定</b>：提交了审核任务的用例必须等任务到达<b>稳定态</b>——终态或
+ * MANUAL_REVIEW 挂起点(用 {@link #awaitTerminal} 或等待 MANUAL_REVIEW 的断言)，即异步链路
+ * (in-memory MQ 消费、延迟重试)已完全排空——才能结束。在途任务泄漏到后续用例会在清库后报
+ * "Review task not found"噪音，更会污染 Mock LLM 全局调用计数的差值断言。
  * <p>
  * 测试装配使用 {@link ApiTestApplication}：与生产 SentinelFlowApplication 一致，
  * 仅排除 com.sentinelflow.mock(测试替身服务，详见该类注释)。
@@ -103,6 +109,18 @@ public abstract class ApiIntegrationTestBase {
         HttpResponse<String> res = get("/api/v1/reviews/" + taskId);
         assertThat(res.statusCode()).isEqualTo(200);
         return MAPPER.readTree(res.body());
+    }
+
+    /**
+     * 等待任务到达终态(APPROVED/REJECTED/FAILED)。预期走完自动链路的用例在结束前必须调用，
+     * 确保异步执行链路完全排空、不泄漏到后续用例(见类注释的隔离约定；MANUAL_REVIEW 挂起类用例
+     * 用等待 MANUAL_REVIEW 的断言达到同样的排空效果)。
+     */
+    protected void awaitTerminal(String taskId) throws Exception {
+        await().atMost(15, TimeUnit.SECONDS).untilAsserted(() -> {
+            String status = getDetail(taskId).get("status").asText();
+            assertThat(status).isIn("APPROVED", "REJECTED", "FAILED");
+        });
     }
 
     /**
