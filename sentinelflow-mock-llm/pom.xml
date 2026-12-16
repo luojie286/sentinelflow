@@ -28,6 +28,11 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <!-- 可执行 jar 带 -exec 后缀，主构件保持普通 jar，
+                     以便其他模块(如 api 测试)把 Mock LLM 作为真实服务库在测试中启动 -->
+                    <classifier>exec</classifier>
+                </configuration>
             </plugin>
         </plugins>
     </build>

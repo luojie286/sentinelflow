@@ -41,7 +41,7 @@ mvn clean package -DskipTests
 
 ### Step 3：启动可控故障注入 Mock LLM Server（端口 18081）
 ```bash
-java -jar sentinelflow-mock-llm/target/sentinelflow-mock-llm-1.0.0-SNAPSHOT.jar
+java -jar sentinelflow-mock-llm/target/sentinelflow-mock-llm-1.0.0-SNAPSHOT-exec.jar
 ```
 *(若要对接真实 DeepSeek / Qwen / OpenAI，仅需通过环境变量覆盖 `SENTINELFLOW_LLM_PRIMARY_URL`、`SENTINELFLOW_LLM_PRIMARY_API_KEY`、`SENTINELFLOW_LLM_PRIMARY_MODEL`。)*
 
@@ -59,6 +59,11 @@ java -jar sentinelflow-api/target/sentinelflow-api-1.0.0-SNAPSHOT.jar
    ```bash
    mvn test
    ```
+   > **测试覆盖边界**：自动化测试需要 Docker 引擎(Testcontainers 启动真实 MySQL 8.0 / Redis 7 / RocketMQ 5.3.4 NameSrv+Broker)。
+   > LLM 边界由项目自带 Mock LLM 真实服务承担(真实 HTTP + 真实规则评估 + X-Mock-* 故障注入契约)——外部真实大模型
+   > (DeepSeek/Qwen)输出不确定、按量收费、会被限流，无法进入确定性自动化测试；除此之外测试链路无任何 mock / 内存假件。
+   > 尚未纳入自动化覆盖：`OfflineReplayEvaluator`(手工离线评测工具)与 Sentinel 熔断打开瞬间的 BlockException 分支
+   > (进程级全局时序状态；其降级后果已由 ArbitrateNode 降级矩阵用例覆盖)。
 2. **故障注入测试（Mock LLM 动态配置）**：
    ```bash
    # 模拟主备大模型 80% 503 雪崩，触发 Sentinel 熔断与降级兜底

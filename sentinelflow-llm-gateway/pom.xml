@@ -29,5 +29,16 @@
             <groupId>com.networknt</groupId>
             <artifactId>json-schema-validator</artifactId>
         </dependency>
+        <!-- 测试：真实 Redis 容器(限流/缓存) + 项目自带 Mock LLM 真实服务(LLM 边界替身) -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.sentinelflow</groupId>
+            <artifactId>sentinelflow-mock-llm</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
