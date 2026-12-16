@@ -1,6 +1,6 @@
 package com.sentinelflow.engine.node;
 
-import com.sentinelflow.api.SentinelFlowApplication;
+import com.sentinelflow.api.support.ApiTestApplication;
 import com.sentinelflow.api.support.ApiIntegrationTestBase;
 import com.sentinelflow.domain.enums.DecisionSource;
 import com.sentinelflow.domain.enums.TaskStatus;
@@ -28,8 +28,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 断言真实 MySQL 落库的终态/决策来源/理由 —— 期望值独立取自仲裁契约，非程序输出回抄。
  */
 // 本类位于 engine.node 包(调用 protected doProcess)，包上查找不到 @SpringBootTest 自动装配的
-// @SpringBootConfiguration，故显式指定与基类一致的配置类与运行环境
-@SpringBootTest(classes = SentinelFlowApplication.class,
+// @SpringBootConfiguration，故显式指定与基类一致的测试装配(ApiTestApplication)与运行环境
+@SpringBootTest(classes = ApiTestApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 class ArbitrateNodeMatrixTest extends ApiIntegrationTestBase {

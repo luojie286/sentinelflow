@@ -8,7 +8,6 @@ import org.junit.jupiter.api.Test;
 import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -65,27 +64,23 @@ class SseAndEdgeCasesTest extends ApiIntegrationTestBase {
         await().atMost(10, TimeUnit.SECONDS).untilAsserted(() ->
                 assertThat(getDetail(taskId).get("status").asText()).isEqualTo("MANUAL_REVIEW"));
 
-        // 先订阅(等待连接建立与快照回放)，再触发人工裁决 → 事件总线实时推送 MANUAL_DECISION
-        CompletableFuture<List<String>> stream = CompletableFuture.supplyAsync(() -> {
-            try {
-                return readSseEvents("/api/v1/reviews/" + taskId + "/events", 8000);
-            } catch (Exception e) {
-                throw new IllegalStateException("SSE 采集失败", e);
-            }
-        });
-        Thread.sleep(1500);
+        // 先订阅并等到服务端快照回放(连接建立的确定性信号)，再触发人工裁决 → 事件总线实时推送 MANUAL_DECISION
+        try (SseStream stream = openSse("/api/v1/reviews/" + taskId + "/events")) {
+            await().atMost(10, TimeUnit.SECONDS).until(() ->
+                    stream.events().stream().anyMatch(e -> e.contains("event:TASK_SNAPSHOT")));
 
-        int version = getDetail(taskId).get("version").asInt();
-        HttpResponse<String> decision = post("/api/v1/reviews/" + taskId + "/manual-decision",
-                MAPPER.writeValueAsString(Map.of(
-                        "decision", "APPROVED",
-                        "reason", "已核验经营资质",
-                        "reviewer", "rev-sse",
-                        "version", version)));
-        assertThat(decision.statusCode()).isEqualTo(200);
+            int version = getDetail(taskId).get("version").asInt();
+            HttpResponse<String> decision = post("/api/v1/reviews/" + taskId + "/manual-decision",
+                    MAPPER.writeValueAsString(Map.of(
+                            "decision", "APPROVED",
+                            "reason", "已核验经营资质",
+                            "reviewer", "rev-sse",
+                            "version", version)));
+            assertThat(decision.statusCode()).isEqualTo(200);
 
-        List<String> events = stream.get(15, TimeUnit.SECONDS);
-        assertThat(events).anySatisfy(e -> assertThat(e).contains("event:MANUAL_DECISION"));
+            await().atMost(10, TimeUnit.SECONDS).until(() ->
+                    stream.events().stream().anyMatch(e -> e.contains("event:MANUAL_DECISION")));
+        }
     }
 
     // ---------- 错误契约：404 / 400 结构化错误码 ----------

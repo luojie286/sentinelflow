@@ -59,9 +59,17 @@ java -jar sentinelflow-api/target/sentinelflow-api-1.0.0-SNAPSHOT.jar
    ```bash
    mvn test
    ```
-   > **测试覆盖边界**：自动化测试需要 Docker 引擎(Testcontainers 启动真实 MySQL 8.0 / Redis 7 / RocketMQ 5.3.4 NameSrv+Broker)。
-   > LLM 边界由项目自带 Mock LLM 真实服务承担(真实 HTTP + 真实规则评估 + X-Mock-* 故障注入契约)——外部真实大模型
-   > (DeepSeek/Qwen)输出不确定、按量收费、会被限流，无法进入确定性自动化测试；除此之外测试链路无任何 mock / 内存假件。
+   > **测试覆盖边界**：自动化测试需要 Docker 引擎(Testcontainers 启动真实中间件容器)，按模块逐一说明：
+   > - **MySQL 8.0**(真实服务端 + 生产 schema `docker/mysql/init/01_schema.sql`)：domain 全部用例、api 全部用例的真实落库；
+   > - **Redis 7**(真实服务端)：llm-gateway 模块的 RPM/TPM Lua 限流与内容指纹缓存用例；
+   > - **RocketMQ 5.3.4**(真实 NameSrv + Broker)：仅 `RocketMqPipelineTest` 的快队列/延迟退避/DLQ 用例
+   >   (broker 端口动态挑选空闲端口，与 docker-compose 里的 RocketMQ 可同时运行)；
+   > - **LLM 边界**：项目自带 Mock LLM 真实服务(真实 HTTP + 真实规则评估 + X-Mock-* 故障注入契约)——外部真实大模型
+   >   (DeepSeek/Qwen)输出不确定、按量收费、会被限流，无法进入确定性自动化测试。
+   >
+   > **仍在使用内存件的范围**：api 集成测试默认剖面(`application-test.yml`)以进程内内存 MQ(`mq.mode: in-memory`)
+   > 驱动异步链路，并关闭 Redisson、限流与缓存开关——即 api 测试进程内的 MQ 收发与限流/缓存两条生产路径
+   > 在 api 用例中未启用(前者由 `RocketMqPipelineTest` 以真实 RocketMQ 单独覆盖，后者由 llm-gateway 模块以真实 Redis 单独覆盖)。
    > 尚未纳入自动化覆盖：`OfflineReplayEvaluator`(手工离线评测工具)与 Sentinel 熔断打开瞬间的 BlockException 分支
    > (进程级全局时序状态；其降级后果已由 ArbitrateNode 降级矩阵用例覆盖)。
 2. **故障注入测试（Mock LLM 动态配置）**：

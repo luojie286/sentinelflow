@@ -1,5 +1,6 @@
 package com.sentinelflow.llm;
 
+import com.alibaba.ttl.threadpool.TtlExecutors;
 import com.sentinelflow.llm.config.LlmGatewayProperties;
 import com.sentinelflow.llm.exception.RateLimitExceededException;
 import com.sentinelflow.llm.model.LlmGatewayResult;
@@ -20,6 +21,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,6 +47,9 @@ class LlmGatewayChainTest {
 
     @Autowired
     private LlmGatewayService gatewayService;
+
+    @Autowired
+    private ExecutorService llmSlowExecutor;
 
     @Autowired
     private LlmGatewayProperties properties;
@@ -229,7 +234,9 @@ class LlmGatewayChainTest {
 
             Future<LlmGatewayResult> occupyingQueue = caller.submit(() -> gatewayService.evaluate(request(
                     "tsk_gw_bh_002", "排队中的商品描述", "hash_gw_bh_002", null)));
-            Thread.sleep(300); // 等 B 真实入队
+            // 等 B 真实入队：TTL 包装的慢线程池解包后观测真实队列深度，不依赖固定 sleep
+            ThreadPoolExecutor slowPool = (ThreadPoolExecutor) TtlExecutors.unwrap(llmSlowExecutor);
+            await().atMost(5, TimeUnit.SECONDS).until(() -> slowPool.getQueue().size() == 1);
 
             LlmGatewayResult rejected = gatewayService.evaluate(request(
                     "tsk_gw_bh_003", "被舱壁拒绝的商品描述", "hash_gw_bh_003", null));

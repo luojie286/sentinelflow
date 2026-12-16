@@ -13,15 +13,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.Statement;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -64,45 +56,12 @@ public final class IntegrationTestStack {
         MySQLContainer container = new MySQLContainer(DockerImageName.parse("mysql:8.0"))
                 .withDatabaseName("sentinelflow")
                 .withUsername("sentinelflow")
-                .withPassword("sentinelflow");
+                .withPassword("sentinelflow")
+                // 生产 schema 由 pom 的 testResources 在构建期加入 test classpath(无副本)，
+                // 容器就绪后由 Testcontainers 直接执行 —— DDL 唯一来源仍是 docker/mysql/init/01_schema.sql
+                .withInitScript("01_schema.sql");
         container.start();
-        applyProductionSchema(container);
         return container;
-    }
-
-    /** 容器就绪后直接执行生产 schema —— 不依赖 entrypoint 初始化时序，DDL 仍来自唯一的生产文件 */
-    private static void applyProductionSchema(MySQLContainer container) {
-        try (Connection conn = DriverManager.getConnection(
-                container.getJdbcUrl(), container.getUsername(), container.getPassword())) {
-            for (String sql : readSchemaStatements()) {
-                try (Statement statement = conn.createStatement()) {
-                    statement.execute(sql);
-                }
-            }
-        } catch (Exception e) {
-            throw new IllegalStateException("Failed to apply production schema to test MySQL", e);
-        }
-    }
-
-    private static List<String> readSchemaStatements() throws Exception {
-        String content = Files.readString(locateProductionSchema(), StandardCharsets.UTF_8);
-        List<String> statements = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        for (String line : content.split("\\R")) {
-            String trimmed = line.trim();
-            if (trimmed.isEmpty() || trimmed.startsWith("--")) {
-                continue;
-            }
-            current.append(line).append('\n');
-            if (trimmed.endsWith(";")) {
-                statements.add(current.toString());
-                current.setLength(0);
-            }
-        }
-        if (!current.toString().isBlank()) {
-            statements.add(current.toString());
-        }
-        return statements;
     }
 
     private static void startMockLlm() {
@@ -166,18 +125,5 @@ public final class IntegrationTestStack {
         } catch (Exception e) {
             throw new IllegalStateException("Failed to read Mock LLM webhook sink", e);
         }
-    }
-
-    private static Path locateProductionSchema() {
-        Path dir = Paths.get("").toAbsolutePath();
-        for (int depth = 0; depth < 6 && dir != null; depth++) {
-            Path candidate = dir.resolve("docker").resolve("mysql").resolve("init").resolve("01_schema.sql");
-            if (Files.exists(candidate)) {
-                return candidate;
-            }
-            dir = dir.getParent();
-        }
-        throw new IllegalStateException(
-                "Production schema docker/mysql/init/01_schema.sql not found from " + Paths.get("").toAbsolutePath());
     }
 }
