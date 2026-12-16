@@ -111,6 +111,10 @@ class SseAndEdgeCasesTest extends ApiIntegrationTestBase {
 
         assertThat(res.headers().firstValue("X-Trace-Id")).contains("it-trace-001");
         assertThat(MAPPER.readTree(res.body()).get("traceId").asText()).isEqualTo("it-trace-001");
+
+        // 异步链路排空后才能结束用例：否则在途任务泄漏到后续用例(清库后报"task not found"噪音，
+        // 并可能污染 Mock LLM 调用计数差值断言)，见 ApiIntegrationTestBase 的隔离约定
+        awaitTerminal(MAPPER.readTree(res.body()).get("taskId").asText());
     }
 
     // ---------- 工作台队列：人工复核待办列表 ----------
